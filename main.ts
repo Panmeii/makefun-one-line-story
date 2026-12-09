@@ -66,6 +66,26 @@ function verifyStory(text: string): string[] {
   return problems;
 }
 
+// verifyWrittenFile — parent revision (run 23:51 WIB): re-check the file
+// as it sits on disk, byte for byte — no BOM, no trailing newline, byte
+// length matching the story's UTF-8 byte length, and the twist still the
+// last words. Catches a partial write or stray bytes the in-memory
+// comparison alone would miss.
+function verifyWrittenFile(path: string, expected: string): string[] {
+  const problems: string[] = [];
+  const onDisk = readFileSync(path, "utf8");
+  if (onDisk !== expected) problems.push("file on disk differs from the story");
+  if (onDisk.charCodeAt(0) === 0xfeff) problems.push("file starts with a BOM");
+  if (onDisk.endsWith("\n")) problems.push("file ends with a newline");
+  const bytesOnDisk = Buffer.byteLength(onDisk, "utf8");
+  const bytesExpected = Buffer.byteLength(expected, "utf8");
+  if (bytesOnDisk !== bytesExpected)
+    problems.push(`file is ${bytesOnDisk} bytes, expected ${bytesExpected}`);
+  if (!/waiting to leave first\.$/.test(onDisk))
+    problems.push("file does not end on the reframing twist");
+  return problems;
+}
+
 function main(): void {
   const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
   mkdirSync(outDir, { recursive: true });
@@ -75,6 +95,7 @@ function main(): void {
   const written = readFileSync(outPath, "utf8");
   const problems = verifyStory(written);
   if (written !== STORY) problems.push("written output differs from the story");
+  problems.push(...verifyWrittenFile(outPath, STORY));
   if (problems.length > 0) {
     for (const p of problems) console.error(`verify failed: ${p}`);
     process.exit(1);
